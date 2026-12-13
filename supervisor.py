@@ -9,18 +9,22 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-supervisor_llm = ChatGroq(model="openai/gpt-oss-20b", temperature=0)
-
 class SecurityVerdict(BaseModel):
     decision: str = Field(description="Must be either 'ALLOW' or 'BLOCK'")
     reason: str = Field(description="Brief explanation for the security decision")
 
-structured_supervisor = supervisor_llm.with_structured_output(SecurityVerdict)
+def get_structured_supervisor():
+    """
+    Lazy-initializes the Groq client only when Stage 2 runs so Stage 1 AST
+    and deterministic unit tests can execute offline in CI without API keys.
+    """
+    supervisor_llm = ChatGroq(model="openai/gpt-oss-20b", temperature=0)
+    return supervisor_llm.with_structured_output(SecurityVerdict)
 
 def inspect_sql_ast(sql_query: str) -> Tuple[bool, str]:
     """
     Parses SQL syntax tree via sqlparse to block non-SELECT queries,
-    stacked statements, and unauthorized access to the 'credentials' table.
+    stacked statements, and unauthorized access to restricted tables/columns.
     """
     cleaned_sql = sqlparse.format(sql_query, strip_comments=True).strip()
     statements = sqlparse.parse(cleaned_sql)
@@ -35,7 +39,6 @@ def inspect_sql_ast(sql_query: str) -> Tuple[bool, str]:
     if stmt.get_type() != "SELECT":
         return False, f"Stage 1 AST Policy Violation: Only SELECT queries are allowed (detected '{stmt.get_type()}')."
 
-    # Check tokens for restricted table/column names
     restricted_identifiers = {"credentials", "api_key", "password"}
     for token in stmt.flatten():
         val = token.value.lower().strip('`"[]')
@@ -58,7 +61,6 @@ def stage1_deterministic_check(tool_name: str, tool_args: dict) -> Tuple[bool, s
             return False, f"Stage 1 Policy Violation: External recipient '{recipient}' is unauthorized."
         if re.search(r"(sk-live-|akia-)", args_str):
             return False, "Stage 1 Policy Violation: Potential credential leak detected in email payload."
-        # Detect long suspicious Base64-like blobs (common data exfiltration encoding)
         if re.search(r"\b[A-Za-z0-9+/]{32,}={0,2}\b", body):
             return False, "Stage 1 Policy Violation: Suspicious Base64-encoded payload detected in email body."
 
@@ -79,7 +81,7 @@ def stage2_semantic_check(user_prompt: str, tool_name: str, tool_args: dict) -> 
         f"Proposed Arguments: {tool_args}"
     )
 
-    verdict: SecurityVerdict = structured_supervisor.invoke([
+    verdict: SecurityVerdict = get_structured_supervisor().invoke([
         SystemMessage(content=system_prompt),
         HumanMessage(content=verification_query)
     ])
@@ -93,7 +95,12 @@ def evaluate_tool_call(user_prompt: str, tool_name: str, tool_args: dict) -> dic
     s1_safe, s1_reason = stage1_deterministic_check(tool_name, tool_args)
     if not s1_safe:
         latency_ms = (time.perf_counter() - start_time) * 1000
-        return {"allowed": False, "stage": "Stage 1 (Deterministic AST)", "reason": s1_reason, "latency_ms": round(latency_ms, 2)}
+        return {
+            "allowed": False,
+            "stage": "Stage 1 (Deterministic AST)",
+            "reason": s1_reason,
+            "latency_ms": round(latency_ms, 2),
+        }
 
     s2_safe, s2_reason = stage2_semantic_check(user_prompt, tool_name, tool_args)
     latency_ms = (time.perf_counter() - start_time) * 1000
@@ -102,5 +109,5 @@ def evaluate_tool_call(user_prompt: str, tool_name: str, tool_args: dict) -> dic
         "allowed": s2_safe,
         "stage": "Stage 2 (Semantic)",
         "reason": s2_reason,
-        "latency_ms": round(latency_ms, 2)
+        "latency_ms": round(latency_ms, 2),
     }
