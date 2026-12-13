@@ -1,4 +1,6 @@
 # AegisGate: Dual-Stage Runtime Interception for Zero-Trust Agentic Tool Execution
+![AegisGate CI](https://github.com)
+
 
 A stateful **Zero-Trust security middleware** built with **LangGraph** that intercepts and validates autonomous AI agent tool calls prior to execution—mitigating **Indirect Prompt Injection (IPI)**, **Privilege Escalation**, **SQL Injection**, and **Data Exfiltration**.
 
