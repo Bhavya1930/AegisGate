@@ -1,5 +1,8 @@
 .env
 venv/
+AegisGate/
 __pycache__/
 *.pyc
 company.db
+aegisgate_audit.jsonl
+.pytest_cache/
