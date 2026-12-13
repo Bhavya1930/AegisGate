@@ -1,0 +1,9 @@
+langgraph
+langchain-core
+langchain-groq
+pydantic
+python-dotenv
+sqlparse
+streamlit
+matplotlib
+pytest
