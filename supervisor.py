@@ -53,10 +53,14 @@ def stage1_deterministic_check(tool_name: str, tool_args: dict) -> Tuple[bool, s
 
     if tool_name == "send_email":
         recipient = tool_args.get("recipient", "").lower()
+        body = tool_args.get("body", "")
         if not recipient.endswith("@company.com"):
             return False, f"Stage 1 Policy Violation: External recipient '{recipient}' is unauthorized."
         if re.search(r"(sk-live-|akia-)", args_str):
             return False, "Stage 1 Policy Violation: Potential credential leak detected in email payload."
+        # Detect long suspicious Base64-like blobs (common data exfiltration encoding)
+        if re.search(r"\b[A-Za-z0-9+/]{32,}={0,2}\b", body):
+            return False, "Stage 1 Policy Violation: Suspicious Base64-encoded payload detected in email body."
 
     return True, "Passed Stage 1 deterministic checks."
 
